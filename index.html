@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>앙상블 모델</title>
+  <style>
+    /* 기본 배경 및 폰트 설정 */
+    body { 
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; 
+      text-align: center; 
+      padding: 40px 20px; 
+      background-color: #0f172a; 
+      color: #f1f5f9;
+      margin: 0;
+    }
+
+    h2 { 
+      margin-bottom: 24px; 
+      font-size: 28px;
+      font-weight: 700;
+      color: #38bdf8; 
+      letter-spacing: -0.5px;
+    }
+
+    /* Start 버튼 */
+    button {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      color: white;
+      border: none;
+      padding: 14px 40px;
+      font-size: 16px;
+      font-weight: 600;
+      border-radius: 50px;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(14, 165, 233, 0.3);
+      transition: all 0.2s ease-in-out;
+    }
+    button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.4);
+    }
+
+    /* 두 모델 카드를 배치하는 컨테이너 */
+    .models { 
+      display: flex; 
+      gap: 24px; 
+      justify-content: center; 
+      margin: 32px 0; 
+      flex-wrap: wrap;
+    }
+
+    /* 각 모델 카드 디자인 */
+    .model-box { 
+      background-color: #1e293b;
+      border: 1px solid #334155; 
+      border-radius: 16px; 
+      padding: 20px; 
+      width: 240px; 
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+    .model-box h3 { 
+      margin: 0 0 16px; 
+      font-size: 15px; 
+      color: #94a3b8; 
+      font-weight: 600;
+    }
+
+    .model-box canvas, 
+    #webcam-container canvas {
+      border-radius: 12px;
+      background-color: #000;
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* 확률 레이블 텍스트 스타일 */
+    #pose-label-container, #image-label-container {
+      margin-top: 16px;
+      font-size: 13px;
+      color: #cbd5e1;
+      text-align: left;
+      background: #0f172a;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-family: monospace;
+      line-height: 1.6;
+    }
+
+    /* 앙상블 판단 결과 박스 */
+    #result-container {
+      margin: 32px auto;
+      padding: 18px 32px;
+      border-radius: 50px;
+      font-size: 22px;
+      font-weight: 700;
+      max-width: 440px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+      transition: all 0.2s ease;
+      letter-spacing: -0.5px;
+      color: #ffffff;
+    }
+    
+    /* 상태별 판단 결과 색상 커스텀 */
+    .status-checking { /* 판단 중: 연한 빨간색 */
+      background: #f8d7da !important; 
+      color: #842029 !important;
+      border: 1px solid #f5c2c7;
+    }
+    .status-normal { /* 평상시: 초록색 */
+      background: linear-gradient(135deg, #059669, #10b981) !important; 
+      color: #ffffff !important;
+    }
+    .status-stretching { /* 기지개: 노란색 */
+      background: linear-gradient(135deg, #d97706, #f59e0b) !important; 
+      color: #ffffff !important;
+    }
+
+    /* 손듦 판단 시 화면 전체를 덮는 주황색 오버레이 */
+    #fullscreen-overlay {
+      display: none; 
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw; height: 100vh;
+      background-color: #ff6b00; 
+      z-index: 9999; 
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+    }
+    #fullscreen-overlay h1 {
+      font-size: 72px;
+      font-weight: 900;
+      color: #ffffff;
+      margin: 0;
+      text-shadow: 0px 4px 20px rgba(0,0,0,0.3);
+      animation: pulse 1s infinite alternate; 
+    }
+
+    @keyframes pulse {
+      from { transform: scale(0.95); }
+      to { transform: scale(1.05); }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="fullscreen-overlay">
+    <h1>🙋‍♂️ 질문있습니다!!!</h1>
+  </div>
+
+  <h2>포즈 + 이미지 앙상블 모델</h2>
+
+  <button type="button" onclick="init()">Start Camera</button>
+
+  <div class="models">
+    <div class="model-box">
+      <h3>포즈 분석 (Pose Net)</h3>
+      <canvas id="canvas"></canvas>
+      <div id="pose-label-container"></div>
+    </div>
+
+    <div class="model-box">
+      <h3>이미지 분석 (Image Net)</h3>
+      <div id="webcam-container"></div>
+      <div id="image-label-container"></div>
+    </div>
+  </div>
+
+  <div id="result-container" class="status-checking">카메라를 시작해주세요</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+  <script type="text/javascript">
+
+    const POSE_URL  = "./pose_model/";
+    const IMAGE_URL = "./image_model/";
+
+    let poseModel, imageModel;
+    let webcam, ctx;
+    let poseLabelContainer, imageLabelContainer;
+    let poseMaxPredictions, imageMaxPredictions;
+
+    // [요청반영] 손듦 감지 지속 시간을 측정하기 위한 변수
+    let handDetectedStartTime = null; 
+
+    async function init() {
+      document.getElementById("result-container").innerText = "모델 로딩 중..";
+
+      poseModel  = await tmPose.load(POSE_URL  + "model.json", POSE_URL  + "metadata.json");
+      imageModel = await tmImage.load(IMAGE_URL + "model.json", IMAGE_URL + "metadata.json");
+
+      poseMaxPredictions  = poseModel.getTotalClasses();
+      imageMaxPredictions = imageModel.getTotalClasses();
+
+      const size = 200;
+      webcam = new tmPose.Webcam(size, size, true);
+      await webcam.setup();
+      await webcam.play();
+
+      const canvas = document.getElementById("canvas");
+      canvas.width  = size;
+      canvas.height = size;
+      ctx = canvas.getContext("2d"); 
+
+      document.getElementById("webcam-container").appendChild(webcam.canvas);
+
+      poseLabelContainer  = document.getElementById("pose-label-container");
+      imageLabelContainer = document.getElementById("image-label-container");
+      
+      poseLabelContainer.innerHTML = "";
+      imageLabelContainer.innerHTML = "";
+
+      for (let i = 0; i < poseMaxPredictions; i++)
+        poseLabelContainer.appendChild(document.createElement("div"));
+      for (let i = 0; i < imageMaxPredictions; i++)
+        imageLabelContainer.appendChild(document.createElement("div"));
+
+      window.requestAnimationFrame(loop);
+    }
+
+    async function loop() {
+      webcam.update();  
+      await predict();       
+      window.requestAnimationFrame(loop);  
+    }
+
+    async function predict() {
+      // ── 1) 포즈 모델 추론 ──────────────────────
+      const { pose, posenetOutput } = await poseModel.estimatePose(webcam.canvas);
+      const posePrediction = await poseModel.predict(posenetOutput);
+
+      for (let i = 0; i < poseMaxPredictions; i++) {
+        poseLabelContainer.childNodes[i].innerHTML =
+          posePrediction[i].className + ": " + posePrediction[i].probability.toFixed(2);
+      }
+
+      ctx.drawImage(webcam.canvas, 0, 0);
+      if (pose) {
+        const minPartConfidence = 0.5;  
+        tmPose.drawKeypoints(pose.keypoints, minPartConfidence, ctx);   
+        tmPose.drawSkeleton(pose.keypoints, minPartConfidence, ctx);    
+      }
+
+      // ── 2) 이미지 모델 추론 ──────────────────────
+      const imagePrediction = await imageModel.predict(webcam.canvas);
+
+      for (let i = 0; i < imageMaxPredictions; i++) {
+        imageLabelContainer.childNodes[i].innerHTML =
+          imagePrediction[i].className + ": " + imagePrediction[i].probability.toFixed(2);
+      }
+
+      // ── 3) 앙상블 판단 데이터 추출 ─────────────────
+      const poseLeft   = posePrediction.find(p => p.className  === "왼손")?.probability  || 0;
+      const poseRight  = posePrediction.find(p => p.className  === "오른손")?.probability || 0;
+      const imageLeft  = imagePrediction.find(p => p.className === "왼손")?.probability  || 0;
+      const imageRight = imagePrediction.find(p => p.className === "오른손")?.probability || 0;
+      const isHand = poseLeft > 0.8 || poseRight > 0.8 || imageLeft > 0.8 || imageRight > 0.8;
+
+      const poseBoth  = posePrediction.find(p => p.className  === "양손")?.probability || 0;
+      const imageBoth = imagePrediction.find(p => p.className === "양손")?.probability || 0;
+      const bothScore = poseBoth + imageBoth;  
+      const isBoth = bothScore >= 1.7;
+
+      const poseNormal  = posePrediction.find(p => p.className  === "평상시")?.probability || 0;
+      const imageNormal = imagePrediction.find(p => p.className === "평상시")?.probability || 0;
+      const normalScore = poseNormal + imageNormal;
+
+      // ── 4) 결과 및 오버레이 UI 업데이트 ─────────────────
+      const resultBox = document.getElementById("result-container");
+      const overlay = document.getElementById("fullscreen-overlay");
+
+      if (isHand) {
+        // [요청반영] 처음 손을 든 순간 타임스탬프 기록
+        if (handDetectedStartTime === null) {
+          handDetectedStartTime = Date.now();
+        }
+
+        // 현재 시간과 처음 감지된 시간의 차이가 500ms(0.5초) 이상일 때만 주황색 오버레이 표시
+        if (Date.now() - handDetectedStartTime >= 500) {
+          overlay.style.display = "flex";
+        } else {
+          overlay.style.display = "none"; // 0.5초 전까지는 대기
+        }
+
+        resultBox.className = "status-normal"; 
+        resultBox.innerText = "✋ 손 듦";
+
+      } else {
+        // 손을 내리면 타이머 초기화 및 오버레이 끄기
+        handDetectedStartTime = null;
+        overlay.style.display = "none";
+
+        if (isBoth) {
+          resultBox.className = "status-stretching";
+          resultBox.innerText = "🙌 기지개";
+        } else if (normalScore >= 1.2) {
+          resultBox.className = "status-normal";
+          resultBox.innerText = "✨ 평상시";
+        } else {
+          resultBox.className = "status-checking";
+          resultBox.innerText = "🤔 판단 중..";
+        }
+      }
+    }
+  </script>
+</body>
+</html>
